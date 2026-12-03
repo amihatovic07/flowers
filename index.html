@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="eng">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lily Point-Lines</title>
+<title>Flowers</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -13,9 +13,67 @@
 <canvas id="gl"></canvas>
 <script>
 
+
+/*
+ * Flowers — Personal Learning Project
+ *
+ * Original project:
+ * https://github.com/Kenzamn/lily
+ *
+ * This project is based on an existing WebGL flower animation.
+ * The original implementation provides the core rendering system,
+ * particle-based geometry, shaders, and lily generation.
+ *
+ * My contributions:
+ * - Initiated the idea of expanding the original bouquet with
+ *   additional flower types, including roses and tulips.
+ * - Developed the initial structure of the new flower functions
+ *   with guidance from ChatGPT.
+ * - Experimented with petal geometry, angles, dimensions,
+ *   and procedural flower parameters.
+ * - Introduced an experimental flower function (addPupils).
+ * - Modified the bouquet composition and flower placement.
+ * - Reviewed and integrated the resulting changes.
+ *
+ * AI-assisted development:
+ * - ChatGPT provided explanations and programming guidance
+ *   throughout the learning process.
+ * - After the initial implementation, ChatGPT handled most
+ *   of the advanced WebGL-related improvements.
+ * - These improvements included refined flower geometry,
+ *   layered rose petals, color variations, and performance
+ *   optimizations for desktop and mobile devices.
+ *
+ * Purpose:
+ * This is a personal learning and creative project.
+ * I am currently studying computer science and exploring
+ * procedural graphics beyond my formal coursework.
+ *
+ * Attribution:
+ * The original WebGL implementation is not my own work.
+ * The extended version was developed through personal
+ * experimentation and substantial AI assistance.
+ *
+ * Note:
+ * The original repository does not currently provide an
+ * identifiable license. Public redistribution or deployment
+ * of this derivative code requires appropriate permission
+ * from the original copyright holder.
+ */
+
+
 const TAU = Math.PI * 2;
 const cv = document.getElementById('gl');
-const gl = cv.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+const gl = cv.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: false });
+if (!gl) {
+  document.body.innerHTML = '<p style="color:#f7b7d1;font:16px sans-serif;text-align:center;padding:35vh 20px">Ovaj prikaz treba preglednik s uključenim WebGL-om. ♡</p>';
+  throw new Error('WebGL nije dostupan u ovom pregledniku.');
+}
+// Niža gustoća na manjim zaslonima: vizualni dojam ostaje sličan,
+// ali mobitel mora obraditi puno manje čestica.
+const MOBILE = Math.min(innerWidth, innerHeight) < 700 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const Q = MOBILE ? 0.28 : 0.80;
+const detail = n => Math.max(50, Math.round(n * Q));
 
 let _s = 20261110;
 function rand() { _s = (_s * 1664525 + 1013904223) >>> 0; return _s / 4294967296; }
@@ -76,10 +134,16 @@ const C = {
   wiltY: [0.88, 0.76, 0.26], wiltP: [0.74, 0.40, 0.50], leafD: [0.10, 0.26, 0.08], leafL: [0.32, 0.52, 0.18],
 };
 
+const flowerColors = {
+  lily: [0.95, 0.33, 0.52],
+  tulip: [1.0, 0.45, 0.68],
+  rose: [0.92, 0.18, 0.42]
+};
+
 function addPetal(fr, o, mode, nPts, nHair) {
   const S = petalSurface(o);
   const spots = [];
-  if (mode !== 'leaf') for (let i = 0; i < (mode === 'lily' ? 110 : 40); i++)
+  if (mode === 'lily' || mode === 'wilt') for (let i = 0; i < (mode === 'lily' ? 110 : 40); i++)
     spots.push([0.07 + 0.62 * Math.pow(rand(), 1.25), rnd(-0.8, 0.8), rnd(0.004, 0.011) * o.L]);
   for (let i = 0; i < nPts; i++) {
     const u = Math.pow(rand(), 0.85), v = rnd(-1, 1), av = Math.abs(v);
@@ -96,6 +160,14 @@ function addPetal(fr, o, mode, nPts, nHair) {
     } else if (mode === 'wilt') {
       c = mix3(C.wiltY, C.wiltP, smooth(0.25, 0.9, av) * 0.8 + 0.15 * Math.sin(u * 9 + v * 3));
       c = mix3(c, C.pale, smooth(0.86, 1, av) * 0.8);
+    } else if (mode === 'tulip' || mode === 'rose') {
+      // Posebne ružičaste nijanse; stara paleta ljiljana ostaje netaknuta.
+      const base = flowerColors[mode];
+      const shadow = mix3(base, [0.27, 0.015, 0.09], 0.50);
+      const highlight = mix3(base, [1.0, 0.91, 0.95], 0.62);
+      c = mix3(shadow, base, 0.38 + 0.50 * smooth(0.0, 0.70, u));
+      c = mix3(c, highlight, 0.42 * smooth(0.50, 1, av) + 0.16 * smooth(0.75, 1, u));
+      if (!front) c = mix3(c, shadow, 0.18);
     } else if (front) {
       c = mix3(C.crimson, C.pink, smooth(0.3, 0.85, av));
       if (av < 0.12 && u > 0.25) c = mix3(c, C.deep, 0.35 * (1 - av / 0.12));
@@ -106,7 +178,7 @@ function addPetal(fr, o, mode, nPts, nHair) {
       c = mix3(C.backPink, C.backGreen, (1 - smooth(0.0, 0.35, av)) * 0.75);
       c = mix3(c, C.pale, smooth(0.8, 1, av) * 0.7);
     }
-    if (mode !== 'leaf' && (front || mode === 'wilt')) {
+    if (spots.length && (front || mode === 'wilt')) {
       const w = S.width(u);
       for (let s = 0; s < spots.length; s++) {
         const sp = spots[s], du = (u - sp[0]) * o.L, dv = (v - sp[1]) * w;
@@ -127,7 +199,7 @@ function addPetal(fr, o, mode, nPts, nHair) {
     d = norm([d[0] + rnd(-.45, .45), d[1] + rnd(-.45, .45), d[2] + rnd(-.45, .45)]);
     const len = o.L * rnd(0.025, 0.075) * (rand() < 0.08 ? 2.2 : 1) * (mode === 'leaf' ? 0.6 : 1);
     const W = fr.pt(P), V = fr.dir(d).map(x => x * len);
-    const base = mode === 'leaf' ? [0.45, 0.6, 0.3] : mode === 'wilt' ? [0.95, 0.88, 0.6] : [0.97, 0.8, 0.86];
+    const base = mode === 'leaf' ? [0.45, 0.6, 0.3] : mode === 'wilt' ? [0.95, 0.88, 0.6] : flowerColors[mode] ? mix3(flowerColors[mode], [1, 0.87, 0.93], 0.50) : [0.97, 0.8, 0.86];
     const tip = mode === 'leaf' ? [0.7, 0.8, 0.55] : [1, 0.95, 0.96];
     const seed = rand();
     put(HAIR, W, base, V, seed, 0); put(HAIR, W, tip, V, seed, 1);
@@ -172,22 +244,93 @@ function addStamens(fr, L) {
 
 function addLily(center, axis, L, opts = {}) {
   const fr = frame(center, axis), base = rnd(0, TAU), droop = !!opts.wilt;
-  const n = opts.n || 15000;
+  const n = detail(opts.n || 10000);
   for (let k = 0; k < 2; k++) for (let i = 0; i < 3; i++) {
     const az = base + i * TAU / 3 + (k ? TAU / 6 : 0) + rnd(-.12, .12);
-    addPetal(fr, petalOpts(L, az, k === 1, droop), droop ? 'wilt' : 'lily', k ? n : n * 0.8 | 0, droop ? 400 : 700);
+    addPetal(fr, petalOpts(L, az, k === 1, droop), droop ? 'wilt' : 'lily', k ? n : n * 0.8 | 0, detail(droop ? 250 : 400));
   }
   if (!droop) addStamens(fr, L);
 }
 
+function addTulip(center, axis, size) {
+  const fr = frame(center, axis);
+  const base = rnd(0, TAU);
+  // Dva izmjenična prstena po tri latice tvore čašicu tulipana.
+  for (let layer = 0; layer < 2; layer++) {
+    for (let i = 0; i < 3; i++) {
+      const az = base + i * TAU / 3 + layer * TAU / 6;
+      const o = petalOpts(size, az, layer === 1, false);
+      o.L = size * (layer === 0 ? 1.04 : 0.98);
+      o.W = size * (layer === 0 ? 0.29 : 0.27);
+      o.phi0 = layer === 0 ? 0.11 : 0.07;
+      o.a1 = 0.20;
+      o.a2 = layer === 0 ? 0.68 : 0.58;
+      o.tw = rnd(-0.09, 0.09);
+      o.bend = rnd(-0.02, 0.02);
+      o.k = 0.26;
+      o.ruf = 0.025;
+      addPetal(fr, o, 'tulip', detail(6400), detail(100));
+    }
+  }
+}
+
+function addRose(center, axis, size) {
+  const base = rnd(0, TAU);
+  const up = norm(axis);
+  // Četiri sloja: malene zatvorene latice u sredini, veće otvorene izvana.
+  for (let layer = 0; layer < 4; layer++) {
+    const count = 5 + layer * 2;              // 5, 7, 9, 11 = 32 latice
+    const lift = size * (0.18 - layer * 0.06);
+    const liftedCenter = center.map((v, j) => v + up[j] * lift);
+    const fr = frame(liftedCenter, axis);
+    for (let i = 0; i < count; i++) {
+      const az = base + i * TAU / count + layer * 0.31 + rnd(-0.035, 0.035);
+      const o = petalOpts(size, az, false, false);
+      o.L = size * (0.40 + layer * 0.15);
+      o.W = size * (0.15 + layer * 0.055);
+      o.phi0 = 0.04 + layer * 0.095;
+      o.a1 = 0.22 + layer * 0.12;
+      o.a2 = 0.35 + layer * 0.26;
+      o.tw = rnd(-0.18, 0.18);
+      o.bend = rnd(-0.022, 0.022);
+      o.k = 0.22 + layer * 0.03;
+      o.ruf = 0.035 + layer * 0.015;
+      addPetal(fr, o, 'rose', detail(4800), detail(65));
+    }
+  }
+}
+
+function addPupils(center, axis, size) {
+    const fr = frame(center, axis);
+
+    for (let i = 0; i < 6; i++) {
+        const az = i * TAU / 6;
+
+        const o = petalOpts(size, az, false, false);
+
+        // Eksperimentalni cvijet iz moje verzije
+        o.phi0 = -0.8;
+        o.a1 = 1.0;
+        o.a2 = 1.85;
+
+        // Širina i dodatna zakrivljenost
+        o.W = size * 0.28;
+        o.tw = 0.05;
+        o.bend = 0;
+        o.ruf = 0.04;
+
+        addPetal(fr, o, 'tulip', detail(4000), detail(70));
+    }
+}
+
 function addLeaf(origin, axis, az, L) {
   const fr = frame(origin, axis);
-  addPetal(fr, { L, W: L * 0.13, az, phi0: rnd(0.9, 1.3), a1: rnd(0.2, 0.6), a2: rnd(0, 0.5), tw: rnd(-.5, .5), bend: rnd(-.1, .1), k: 0.5, ruf: 0.05, fr: 9, ph: rnd(0, TAU) }, 'leaf', 6500, 160);
+  addPetal(fr, { L, W: L * 0.13, az, phi0: rnd(0.9, 1.3), a1: rnd(0.2, 0.6), a2: rnd(0, 0.5), tw: rnd(-.5, .5), bend: rnd(-.1, .1), k: 0.5, ruf: 0.05, fr: 9, ph: rnd(0, TAU) }, 'leaf', detail(4800), detail(110));
 }
 
 function addBud(center, axis, L) {
   const fr = frame(center, axis);
-  for (let i = 0; i < 9000; i++) {
+  for (let i = 0; i < detail(6000); i++) {
     const s = rand(), th = rnd(0, TAU), rib = Math.cos(3 * th);
     const rad = 0.17 * L * Math.pow(Math.sin(Math.PI * Math.pow(s, 0.72)), 0.8) * (1 + 0.1 * rib);
     const p = fr.pt([rad * Math.cos(th), rad * Math.sin(th), s * L]);
@@ -205,7 +348,7 @@ function addBud(center, axis, L) {
 }
 
 function addStem(a, ctrl, b, rad) {
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < detail(2500); i++) {
     const t = rand(), m = 1 - t, th = rnd(0, TAU);
     const c = [0, 1, 2].map(q => m * m * a[q] + 2 * m * t * ctrl[q] + t * t * b[q]);
     const n = [Math.cos(th), 0, Math.sin(th)];
@@ -216,12 +359,32 @@ function addStem(a, ctrl, b, rad) {
   }
 }
 
+function addFlower(type, center, axis, size) {
+    if (type === "lily") {
+        addLily(center, axis, size);
+    }
+    else if (type === "tulip") {
+        addTulip(center, axis, size);
+    }
+    else if (type === "rose") {
+        addRose(center, axis, size);
+    }
+    else if (type === "pupils") {
+        addPupils(center, axis, size);
+    }
+}
+
 function buildScene() {
   const root = [0.12, -2.5, -0.35];
+  // Glavni raspored: tip, položaj, smjer i veličina svakog cvijeta.
   const F = [
-    { c: [-0.52, 0.80, 0.00], a: [-0.72, 0.28, 0.63], L: 1.15 },
-    { c: [0.52, 0.18, 0.28], a: [0.30, 0.02, 0.95], L: 1.2 },
-    { c: [-0.60, -0.85, 0.12], a: [-0.42, -0.5, 0.75], L: 1.18 },
+    { type: "tulip", c: [-1.25, 0.05, 0.20], a: [-0.5, 0.6, 0.8], L: 0.85 },
+    { type: "lily", c: [-0.52, 0.80, 0.00], a: [-0.72, 0.28, 0.63], L: 1.15 },
+    { type: "rose", c: [0.52, 0.18, 0.28], a: [0.30, 0.02, 0.95], L: 1.2 },
+    { type: "lily", c: [-0.60, -0.85, 0.12], a: [-0.42, -0.5, 0.75], L: 1.18 },
+    { type: "tulip", c: [0.88, -0.35, 0.18], a: [0.72, -0.5, 0.55], L: 1.05 },
+    { type: "rose", c: [1.15, 0.75, -0.12], a: [0.85, 0.3, 0.45], L: 1.1 },
+    { type: "pupils", c: [0.0, 1.0, 0.0], a: [0.0, 1.0, 0.0], L: 0.5 },
   ];
   const wilt = { c: [0.78, -0.8, -0.1], a: [0.22, -0.95, 0.2], L: 0.95 };
   const bud = { c: [0.34, 1.2, -0.3], a: [0.25, 0.95, 0.15], L: 0.72 };
@@ -236,12 +399,14 @@ function buildScene() {
   addLeaf([0.55, 0.9, -0.4], [0.6, 0.6, 0.2], 0.4, 0.7);
   addBud(bud.c, bud.a, bud.L);
   addLily(wilt.c, wilt.a, wilt.L, { wilt: true, n: 9000 });
-  for (const f of F) addLily(f.c, f.a, f.L);
+  for (const f of F) {
+    addFlower(f.type, f.c, f.a, f.L);
+  }
 
   const bins = new Map(), bh = 0.022;
   surfSamples.forEach((p, i) => { const k = Math.floor(p[1] / bh); if (!bins.has(k)) bins.set(k, []); bins.get(k).push(i); });
   let made = 0, guard = 0;
-  while (made < 6000 && guard++ < 200000) {
+  while (made < detail(4500) && guard++ < 160000) {
     const a = surfSamples[rand() * surfSamples.length | 0];
     const row = bins.get(Math.floor(a[1] / bh) + (rand() * 3 | 0) - 1); if (!row) continue;
     const b = surfSamples[row[rand() * row.length | 0]], dx = Math.abs(a[0] - b[0]);
@@ -253,7 +418,10 @@ function buildScene() {
     made++;
   }
 }
+console.time('Generiranje buketa');
 buildScene();
+console.timeEnd('Generiranje buketa');
+console.info('Broj površinskih čestica:', PTS.length / 11, '| Mobilna kvaliteta:', MOBILE);
 
 const VS = `
 attribute vec3 aPos, aCol, aVec; attribute vec2 aSF;
@@ -290,6 +458,11 @@ const U = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias
 
 function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
 const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN) };
+// CPU polja više nisu potrebna nakon prijenosa na GPU.
+PTS.length = 0;
+HAIR.length = 0;
+CONN.length = 0;
+surfSamples.length = 0;
 function bind(o) {
   gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = 44;
   gl.enableVertexAttribArray(loc.aPos); gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, S, 0);
@@ -300,15 +473,15 @@ function bind(o) {
 
 let W, H, DPR;
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
-  W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR;
+  DPR = Math.min(window.devicePixelRatio || 1, MOBILE ? 1.5 : 2);
+  W = innerWidth; H = innerHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   gl.viewport(0, 0, cv.width, cv.height);
 }
 addEventListener('resize', resize); resize();
 
 const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
 addEventListener('pointermove', e => { mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; });
-let paused = false, t = 0, last = performance.now();
+let paused = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), t = 0, last = performance.now();
 addEventListener('keydown', e => { if (e.key === ' ') { paused = !paused; e.preventDefault(); } });
 
 function frameLoop(now) {
@@ -341,5 +514,6 @@ function frameLoop(now) {
 }
 requestAnimationFrame(frameLoop);
 </script>
+<!-- Za javnu objavu provjeriti prava korištenja izvornog koda. -->
 </body>
 </html>
